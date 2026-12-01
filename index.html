@@ -1,0 +1,928 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>縮尺・実寸 計算ツール（公図対応）</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+JP:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', 'Noto Sans JP', -apple-system, BlinkMacSystemFont, 'Hiragino Kaku Gothic ProN', 'Yu Gothic', sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    input[type="number"]::-webkit-inner-spin-button,
+    input[type="number"]::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+    input[type="number"] {
+      -moz-appearance: textfield;
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col">
+  <!-- Header -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-20">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-3.5 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5">
+        <div class="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shadow-sm shrink-0">
+          <i data-lucide="ruler" class="w-5 h-5"></i>
+        </div>
+        <div>
+          <h1 class="text-base sm:text-lg font-bold text-slate-900 leading-tight">縮尺・実寸 計算ツール</h1>
+          <p class="text-xs text-slate-500">公図・地図の図上距離から実際の長さを自動換算</p>
+        </div>
+      </div>
+
+      <!-- Mode Switcher -->
+      <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200" role="tablist" aria-label="計算モード">
+        <button id="mode-forward" type="button" role="tab" aria-selected="true"
+          class="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm">
+          図面 → 実際
+        </button>
+        <button id="mode-reverse" type="button" role="tab" aria-selected="false"
+          class="px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900">
+          実際 → 図面
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+    <!-- Calculator Grid -->
+    <section class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <!-- Input Panel -->
+      <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-6">
+        <!-- Step 1: Scale -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <label for="scale-input" class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">1</span>
+              縮尺を選択または手入力
+            </label>
+            <span id="scale-badge" class="text-xs font-medium px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200">
+              旧公図（尺貫法由来）
+            </span>
+          </div>
+
+          <!-- Preset Scale Buttons -->
+          <div id="scale-presets" class="grid grid-cols-3 sm:grid-cols-4 gap-2">
+            <!-- Rendered by JS -->
+          </div>
+
+          <!-- Manual Scale Input -->
+          <div class="pt-1">
+            <div class="flex items-center rounded-xl border border-slate-300 bg-slate-50 focus-within:bg-white focus-within:border-blue-500 focus-within:ring-2 focus-within:ring-blue-100 transition-all overflow-hidden">
+              <span class="px-3.5 py-2.5 text-sm font-bold text-slate-600 bg-slate-100 border-r border-slate-200 select-none whitespace-nowrap shrink-0">
+                1 /
+              </span>
+              <input id="scale-input" type="number" inputmode="decimal" min="1" step="any" value="600"
+                placeholder="例: 600"
+                aria-label="縮尺の分母を手入力"
+                class="w-full px-3.5 py-2.5 text-base font-semibold text-slate-900 bg-transparent focus:outline-none tabular-nums" />
+              <span class="pr-3.5 text-xs text-slate-400 whitespace-nowrap select-none">手入力可</span>
+            </div>
+            <p id="scale-error" class="hidden mt-1.5 text-xs text-red-600 font-medium"></p>
+          </div>
+
+          <!-- Quick Reference Bar -->
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600 bg-slate-50 border border-slate-200/80 rounded-xl px-3.5 py-2.5">
+            <span class="inline-flex items-center gap-1.5 font-medium text-slate-700">
+              <i data-lucide="info" class="w-3.5 h-3.5 text-blue-600"></i>
+              換算目安:
+            </span>
+            <span id="quick-ref-cm" class="tabular-nums font-medium">図上 1 cm ＝ 実際 6 m</span>
+            <span class="text-slate-300 hidden sm:inline">|</span>
+            <span id="quick-ref-mm" class="tabular-nums">図上 1 mm ＝ 実際 0.6 m</span>
+          </div>
+        </div>
+
+        <hr class="border-slate-100" />
+
+        <!-- Step 2: Length Input -->
+        <div class="space-y-3">
+          <div class="flex items-center justify-between gap-2">
+            <label for="length-input" id="length-label" class="text-sm font-bold text-slate-800 flex items-center gap-2">
+              <span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">2</span>
+              図面上の長さを入力
+            </label>
+            <button id="clear-length-btn" type="button"
+              class="text-xs font-medium text-slate-500 hover:text-slate-800 inline-flex items-center gap-1 transition-colors">
+              <i data-lucide="x-circle" class="w-3.5 h-3.5"></i>
+              クリア
+            </button>
+          </div>
+
+          <div class="flex flex-col sm:flex-row gap-2.5">
+            <!-- Number Input -->
+            <div class="relative flex-1">
+              <input id="length-input" type="number" inputmode="decimal" min="0" step="any" value="5"
+                placeholder="長さを入力"
+                class="w-full px-4 py-3 text-xl font-bold text-slate-900 rounded-xl border border-slate-300 bg-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-100 transition-all tabular-nums pr-14" />
+              <span id="input-unit-suffix" class="absolute right-4 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400 pointer-events-none">
+                cm
+              </span>
+            </div>
+
+            <!-- Unit Selector (cm / m) -->
+            <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 shrink-0" role="group" aria-label="入力単位">
+              <button id="unit-cm" type="button"
+                class="flex-1 sm:flex-none px-4 py-2.5 text-sm font-bold rounded-lg transition-all bg-blue-600 text-white shadow-sm">
+                センチメートル (cm)
+              </button>
+              <button id="unit-m" type="button"
+                class="flex-1 sm:flex-none px-4 py-2.5 text-sm font-bold rounded-lg transition-all text-slate-600 hover:text-slate-900">
+                メートル (m)
+              </button>
+            </div>
+          </div>
+          <p id="length-error" class="hidden text-xs text-red-600 font-medium"></p>
+
+          <!-- Quick Length Chips -->
+          <div class="flex flex-wrap items-center gap-1.5 pt-0.5">
+            <span class="text-xs text-slate-400 mr-1">よく使う値:</span>
+            <div id="quick-lengths" class="flex flex-wrap gap-1.5">
+              <!-- Rendered by JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Result Panel -->
+      <div class="lg:col-span-5 bg-gradient-to-br from-slate-900 to-slate-800 text-white rounded-2xl shadow-md p-5 sm:p-6 space-y-5">
+        <div class="flex items-center justify-between gap-2">
+          <span id="result-title" class="text-xs font-semibold uppercase tracking-wider text-blue-300">
+            実際の長さ（換算結果）
+          </span>
+          <span id="result-scale-pill" class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-white/10 text-slate-200 tabular-nums">
+            縮尺 1/600
+          </span>
+        </div>
+
+        <!-- Primary Result -->
+        <div class="bg-white/10 rounded-xl p-4 sm:p-5 border border-white/10">
+          <div class="flex items-baseline justify-between gap-2 flex-wrap">
+            <div id="primary-result" class="text-3xl sm:text-4xl font-bold tracking-tight text-white tabular-nums break-all">
+              30
+            </div>
+            <div id="primary-unit" class="text-lg font-semibold text-blue-300">
+              m（メートル）
+            </div>
+          </div>
+          <div id="formula-display" class="mt-2.5 pt-2.5 border-t border-white/10 text-xs text-slate-300 tabular-nums leading-relaxed">
+            5 cm × 600 ＝ 3,000 cm ＝ 30 m
+          </div>
+        </div>
+
+        <!-- Secondary Unit Conversions -->
+        <div id="sub-results" class="grid grid-cols-3 gap-2.5">
+          <!-- Rendered by JS -->
+        </div>
+
+        <!-- Action Buttons -->
+        <div class="grid grid-cols-2 gap-2.5 pt-1">
+          <button id="copy-result-btn" type="button"
+            class="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white text-sm font-semibold transition-all border border-white/10">
+            <i data-lucide="copy" class="w-4 h-4"></i>
+            結果をコピー
+          </button>
+          <button id="add-memo-btn" type="button"
+            class="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-sm font-semibold transition-all shadow-sm">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            メモに追加
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Measurement Memo / History -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="clipboard-list" class="w-4 h-4 text-blue-600"></i>
+            測定メモ（合計・概算面積）
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">間口・奥行など複数箇所を測って合計や面積を確認できます</p>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="copy-memo-btn" type="button"
+            class="hidden px-3 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-50 text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5 transition-colors">
+            <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+            一覧をコピー
+          </button>
+          <button id="clear-memo-btn" type="button"
+            class="hidden px-3 py-1.5 rounded-lg border border-red-200 hover:bg-red-50 text-xs font-semibold text-red-600 inline-flex items-center gap-1.5 transition-colors">
+            <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+            すべて削除
+          </button>
+        </div>
+      </div>
+
+      <!-- Memo Summary Bar -->
+      <div id="memo-summary" class="hidden grid grid-cols-1 sm:grid-cols-2 gap-3 bg-blue-50/70 border border-blue-200/80 rounded-xl p-3.5">
+        <div class="flex items-center justify-between sm:justify-start sm:gap-4">
+          <span class="text-xs font-semibold text-blue-900">合計長さ（実寸）</span>
+          <span id="memo-total-length" class="text-base font-bold text-blue-700 tabular-nums">0 m</span>
+        </div>
+        <div id="memo-area-box" class="flex items-center justify-between sm:justify-start sm:gap-4 border-t sm:border-t-0 sm:border-l border-blue-200 pt-2 sm:pt-0 sm:pl-4">
+          <span class="text-xs font-semibold text-blue-900">選択2辺の概算面積</span>
+          <span id="memo-area-value" class="text-sm font-bold text-slate-700 tabular-nums">2件チェックで計算</span>
+        </div>
+      </div>
+
+      <!-- Memo List -->
+      <div id="memo-empty" class="text-center py-7 px-4 rounded-xl border border-dashed border-slate-200 bg-slate-50/60">
+        <p class="text-sm font-medium text-slate-500">まだ測定メモはありません</p>
+        <p class="text-xs text-slate-400 mt-1">上の「メモに追加」を押すと、ここに計算結果が保存されます</p>
+      </div>
+
+      <div id="memo-table-wrap" class="hidden overflow-x-auto">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 text-xs text-slate-500">
+              <th class="py-2 pr-2 font-semibold w-10 text-center" title="2件チェックすると掛け算で概算面積を表示">面積</th>
+              <th class="py-2 px-2 font-semibold">メモ名</th>
+              <th class="py-2 px-2 font-semibold">縮尺</th>
+              <th class="py-2 px-2 font-semibold">図上</th>
+              <th class="py-2 px-2 font-semibold">実際の長さ</th>
+              <th class="py-2 pl-2 font-semibold w-10 text-right">削除</th>
+            </tr>
+          </thead>
+          <tbody id="memo-tbody" class="divide-y divide-slate-100">
+            <!-- Rendered by JS -->
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Scale Reference Table -->
+    <section class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 sm:p-6 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
+            <i data-lucide="map" class="w-4 h-4 text-blue-600"></i>
+            公図・登記図面の主な縮尺早見表
+          </h2>
+          <p class="text-xs text-slate-500 mt-0.5">行をクリックすると、その縮尺を上の計算欄にすぐセットできます</p>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-left border-collapse text-sm">
+          <thead>
+            <tr class="border-b border-slate-200 text-xs text-slate-500 bg-slate-50/80">
+              <th class="py-2.5 px-3 font-semibold rounded-tl-lg">縮尺</th>
+              <th class="py-2.5 px-3 font-semibold">図上 1 cm ＝ 実際</th>
+              <th class="py-2.5 px-3 font-semibold">図上 1 mm ＝ 実際</th>
+              <th class="py-2.5 px-3 font-semibold rounded-tr-lg">主な用途・特徴</th>
+            </tr>
+          </thead>
+          <tbody id="ref-table-body" class="divide-y divide-slate-100">
+            <!-- Rendered by JS -->
+          </tbody>
+        </table>
+      </div>
+
+      <div class="text-xs text-slate-500 bg-amber-50/70 border border-amber-200/80 rounded-xl p-3.5 flex items-start gap-2.5 leading-relaxed">
+        <i data-lucide="alert-triangle" class="w-4 h-4 text-amber-600 shrink-0 mt-0.5"></i>
+        <div>
+          <span class="font-semibold text-amber-900">実務上の注意点：</span>
+          PDFの公図を印刷して定規で測る場合は、印刷設定を必ず「実際のサイズ（100%）」にしてください（「用紙に合わせる」で印刷すると縮尺がずれます）。また、旧公図（地図に準ずる図面）は明治期の測量に基づくため、現況と誤差がある場合があります。
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 bg-white mt-auto">
+    <div class="max-w-5xl mx-auto px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
+      <span>縮尺・実寸 計算ツール（公図対応）</span>
+      <span>1間 ≒ 1.81818 m（6尺） / 1坪 ≒ 3.30579 ㎡ にて参考換算</span>
+    </div>
+  </footer>
+
+  <!-- Toast Notification -->
+  <div id="toast" role="status" aria-live="polite"
+    class="fixed bottom-5 right-5 z-50 pointer-events-none opacity-0 translate-y-2 transition-all duration-200 bg-slate-900 text-white text-xs sm:text-sm font-medium px-4 py-2.5 rounded-xl shadow-lg flex items-center gap-2">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400"></i>
+    <span id="toast-message">コピーしました</span>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const PRESET_SCALES = [
+        { denom: 250,  label: '1/250',   shortDesc: '市街地・地積測量図', fullDesc: '市街地地域の14条地図・地積測量図の原則縮尺' },
+        { denom: 300,  label: '1/300',   shortDesc: '旧公図（市街地）',   fullDesc: '地図に準ずる図面（旧公図）の市街地・狭小地など（1間＝2分由来）' },
+        { denom: 500,  label: '1/500',   shortDesc: '市街地・村落・建物図', fullDesc: '市街地・村落の14条地図・建物図面の原則縮尺' },
+        { denom: 600,  label: '1/600',   shortDesc: '旧公図（尺貫法）',   fullDesc: '地図に準ずる図面（旧公図）で最も多い縮尺（1間＝1分由来）' },
+        { denom: 1000, label: '1/1,000', shortDesc: '村落・農耕・山林',   fullDesc: '村落・農耕地域および山林・原野地域の14条地図' },
+        { denom: 1200, label: '1/1,200', shortDesc: '旧公図（広域）',     fullDesc: '地図に準ずる図面（旧公図）の広域・農村部（1間＝5厘由来）' },
+        { denom: 2500, label: '1/2,500', shortDesc: '山林・原野・都市計画', fullDesc: '山林・原野地域の14条地図・都市計画基本図など' },
+        { denom: 5000, label: '1/5,000', shortDesc: '山林・広域図',       fullDesc: '広域の山林公図や国土基本図など' }
+      ];
+
+      const QUICK_LENGTHS_CM = [1, 2, 3, 5, 10, 15];
+      const QUICK_LENGTHS_M = [0.01, 0.05, 0.1, 0.2, 0.5, 1];
+      const QUICK_ACTUAL_M = [5, 10, 15, 20, 30, 50];
+      const QUICK_ACTUAL_CM = [100, 200, 500, 1000, 2000];
+
+      const STORAGE_KEY = 'kouzu_scale_calc_memos_v1';
+
+      const state = {
+        mode: 'forward', // 'forward' (図面 -> 実際) | 'reverse' (実際 -> 図面)
+        scaleDenom: 600,
+        lengthValue: '5',
+        unit: 'cm', // 'cm' | 'm'
+        memos: []
+      };
+
+      // DOM elements
+      const el = {
+        modeForward: document.getElementById('mode-forward'),
+        modeReverse: document.getElementById('mode-reverse'),
+        scalePresets: document.getElementById('scale-presets'),
+        scaleInput: document.getElementById('scale-input'),
+        scaleBadge: document.getElementById('scale-badge'),
+        scaleError: document.getElementById('scale-error'),
+        quickRefCm: document.getElementById('quick-ref-cm'),
+        quickRefMm: document.getElementById('quick-ref-mm'),
+        lengthLabel: document.getElementById('length-label'),
+        lengthInput: document.getElementById('length-input'),
+        lengthError: document.getElementById('length-error'),
+        inputUnitSuffix: document.getElementById('input-unit-suffix'),
+        unitCm: document.getElementById('unit-cm'),
+        unitM: document.getElementById('unit-m'),
+        clearLengthBtn: document.getElementById('clear-length-btn'),
+        quickLengths: document.getElementById('quick-lengths'),
+        resultTitle: document.getElementById('result-title'),
+        resultScalePill: document.getElementById('result-scale-pill'),
+        primaryResult: document.getElementById('primary-result'),
+        primaryUnit: document.getElementById('primary-unit'),
+        formulaDisplay: document.getElementById('formula-display'),
+        subResults: document.getElementById('sub-results'),
+        copyResultBtn: document.getElementById('copy-result-btn'),
+        addMemoBtn: document.getElementById('add-memo-btn'),
+        copyMemoBtn: document.getElementById('copy-memo-btn'),
+        clearMemoBtn: document.getElementById('clear-memo-btn'),
+        memoSummary: document.getElementById('memo-summary'),
+        memoTotalLength: document.getElementById('memo-total-length'),
+        memoAreaValue: document.getElementById('memo-area-value'),
+        memoEmpty: document.getElementById('memo-empty'),
+        memoTableWrap: document.getElementById('memo-table-wrap'),
+        memoTbody: document.getElementById('memo-tbody'),
+        refTableBody: document.getElementById('ref-table-body'),
+        toast: document.getElementById('toast'),
+        toastMessage: document.getElementById('toast-message')
+      };
+
+      let toastTimer = null;
+
+      function showToast(message) {
+        el.toastMessage.textContent = message;
+        el.toast.classList.remove('opacity-0', 'translate-y-2');
+        el.toast.classList.add('opacity-100', 'translate-y-0');
+        if (toastTimer) clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          el.toast.classList.remove('opacity-100', 'translate-y-0');
+          el.toast.classList.add('opacity-0', 'translate-y-2');
+        }, 2200);
+      }
+
+      function copyText(text) {
+        if (navigator.clipboard && window.isSecureContext) {
+          navigator.clipboard.writeText(text).then(
+            () => showToast('クリップボードにコピーしました'),
+            () => fallbackCopy(text)
+          );
+        } else {
+          fallbackCopy(text);
+        }
+      }
+
+      function fallbackCopy(text) {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        try {
+          document.execCommand('copy');
+          showToast('クリップボードにコピーしました');
+        } catch (e) {
+          showToast('コピーに失敗しました');
+        }
+        document.body.removeChild(ta);
+      }
+
+      function cleanFloat(num) {
+        if (!Number.isFinite(num)) return 0;
+        return Number(num.toPrecision(12));
+      }
+
+      function formatNum(num, maxDecimals = 4) {
+        if (!Number.isFinite(num)) return '—';
+        const cleaned = cleanFloat(num);
+        const abs = Math.abs(cleaned);
+        if (abs !== 0 && abs < 0.0001) {
+          return cleaned.toExponential(3);
+        }
+        return cleaned.toLocaleString('ja-JP', {
+          minimumFractionDigits: 0,
+          maximumFractionDigits: maxDecimals
+        });
+      }
+
+      function loadMemos() {
+        try {
+          const raw = localStorage.getItem(STORAGE_KEY);
+          if (raw) {
+            const parsed = JSON.parse(raw);
+            if (Array.isArray(parsed)) {
+              state.memos = parsed;
+            }
+          }
+        } catch (e) {
+          state.memos = [];
+        }
+      }
+
+      function saveMemos() {
+        try {
+          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.memos));
+        } catch (e) {
+          // Ignore storage errors in sandboxed iframes
+        }
+      }
+
+      function compute() {
+        const denom = Number(state.scaleDenom);
+        const rawLen = state.lengthValue === '' ? NaN : Number(state.lengthValue);
+
+        const scaleValid = Number.isFinite(denom) && denom > 0;
+        const lenValid = state.lengthValue !== '' && Number.isFinite(rawLen) && rawLen >= 0;
+
+        if (!scaleValid || !lenValid) {
+          return { valid: false, scaleValid, lenValid, denom, rawLen };
+        }
+
+        // Convert input to meters
+        const inputMeters = state.unit === 'cm' ? cleanFloat(rawLen / 100) : cleanFloat(rawLen);
+
+        if (state.mode === 'forward') {
+          const actualM = cleanFloat(inputMeters * denom);
+          const actualCm = cleanFloat(actualM * 100);
+          const actualKm = cleanFloat(actualM / 1000);
+          const actualKen = cleanFloat(actualM * 11 / 20); // 1間 = 20/11 m ≒ 1.81818m
+          return {
+            valid: true,
+            scaleValid,
+            lenValid,
+            denom,
+            rawLen,
+            mapCm: state.unit === 'cm' ? rawLen : cleanFloat(rawLen * 100),
+            actualM,
+            actualCm,
+            actualKm,
+            actualKen
+          };
+        } else {
+          const mapM = cleanFloat(inputMeters / denom);
+          const mapCm = cleanFloat(mapM * 100);
+          const mapMm = cleanFloat(mapM * 1000);
+          return {
+            valid: true,
+            scaleValid,
+            lenValid,
+            denom,
+            rawLen,
+            mapM,
+            mapCm,
+            mapMm,
+            actualM: inputMeters
+          };
+        }
+      }
+
+      function renderPresets() {
+        el.scalePresets.innerHTML = PRESET_SCALES.map((item) => {
+          const active = Number(state.scaleDenom) === item.denom;
+          const activeClasses = active
+            ? 'border-blue-600 bg-blue-50 text-blue-800 ring-1 ring-blue-600'
+            : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50';
+          return `
+            <button type="button" data-denom="${item.denom}"
+              class="preset-btn text-left px-3 py-2 rounded-xl border transition-all ${activeClasses}">
+              <div class="text-sm font-bold tabular-nums leading-tight">${item.label}</div>
+              <div class="text-[10px] ${active ? 'text-blue-600' : 'text-slate-400'} truncate mt-0.5">${item.shortDesc}</div>
+            </button>
+          `;
+        }).join('');
+
+        el.scalePresets.querySelectorAll('.preset-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const d = Number(btn.getAttribute('data-denom'));
+            state.scaleDenom = d;
+            el.scaleInput.value = String(d);
+            renderAll();
+          });
+        });
+      }
+
+      function renderQuickLengths() {
+        let values;
+        if (state.mode === 'forward') {
+          values = state.unit === 'cm' ? QUICK_LENGTHS_CM : QUICK_LENGTHS_M;
+        } else {
+          values = state.unit === 'm' ? QUICK_ACTUAL_M : QUICK_ACTUAL_CM;
+        }
+        el.quickLengths.innerHTML = values.map((v) => `
+          <button type="button" data-val="${v}"
+            class="quick-len-btn px-2.5 py-1 text-xs font-medium rounded-lg border border-slate-200 bg-slate-50 hover:bg-blue-50 hover:border-blue-300 hover:text-blue-700 text-slate-600 transition-colors tabular-nums">
+            ${v} ${state.unit}
+          </button>
+        `).join('');
+
+        el.quickLengths.querySelectorAll('.quick-len-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            state.lengthValue = btn.getAttribute('data-val');
+            el.lengthInput.value = state.lengthValue;
+            renderAll();
+          });
+        });
+      }
+
+      function renderRefTable() {
+        el.refTableBody.innerHTML = PRESET_SCALES.map((item) => {
+          const active = Number(state.scaleDenom) === item.denom;
+          const oneCmActualM = cleanFloat(item.denom / 100);
+          const oneMmActualM = cleanFloat(item.denom / 1000);
+          const rowClass = active
+            ? 'bg-blue-50/70 font-medium'
+            : 'hover:bg-slate-50';
+          return `
+            <tr data-denom="${item.denom}" class="ref-row cursor-pointer transition-colors ${rowClass}">
+              <td class="py-2.5 px-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                <span class="inline-flex items-center gap-1.5">
+                  ${active ? '<span class="w-1.5 h-1.5 rounded-full bg-blue-600"></span>' : ''}
+                  ${item.label}
+                </span>
+              </td>
+              <td class="py-2.5 px-3 text-blue-700 font-semibold tabular-nums whitespace-nowrap">${formatNum(oneCmActualM, 3)} m</td>
+              <td class="py-2.5 px-3 text-slate-700 tabular-nums whitespace-nowrap">${formatNum(oneMmActualM, 3)} m（${formatNum(oneMmActualM * 100, 1)} cm）</td>
+              <td class="py-2.5 px-3 text-slate-600 text-xs">${item.fullDesc}</td>
+            </tr>
+          `;
+        }).join('');
+
+        el.refTableBody.querySelectorAll('.ref-row').forEach((row) => {
+          row.addEventListener('click', () => {
+            const d = Number(row.getAttribute('data-denom'));
+            state.scaleDenom = d;
+            el.scaleInput.value = String(d);
+            renderAll();
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+            showToast(`縮尺を 1/${d.toLocaleString('ja-JP')} に設定しました`);
+          });
+        });
+      }
+
+      function renderMemos() {
+        const hasMemos = state.memos.length > 0;
+        el.memoEmpty.classList.toggle('hidden', hasMemos);
+        el.memoTableWrap.classList.toggle('hidden', !hasMemos);
+        el.memoSummary.classList.toggle('hidden', !hasMemos);
+        el.copyMemoBtn.classList.toggle('hidden', !hasMemos);
+        el.clearMemoBtn.classList.toggle('hidden', !hasMemos);
+
+        if (!hasMemos) return;
+
+        const totalM = state.memos.reduce((acc, m) => acc + (Number(m.actualM) || 0), 0);
+        el.memoTotalLength.textContent = `${formatNum(totalM, 3)} m（${formatNum(totalM * 100, 1)} cm）`;
+
+        const checkedMemos = state.memos.filter((m) => m.checked);
+        if (checkedMemos.length === 2) {
+          const areaSqm = cleanFloat(checkedMemos[0].actualM * checkedMemos[1].actualM);
+          const areaTsubo = cleanFloat(areaSqm * 0.3025);
+          el.memoAreaValue.innerHTML = `<span class="text-blue-700">${formatNum(areaSqm, 2)} ㎡</span> <span class="text-xs font-medium text-slate-600">（約 ${formatNum(areaTsubo, 2)} 坪）</span>`;
+        } else {
+          el.memoAreaValue.textContent = `2件チェックで計算（現在 ${checkedMemos.length} 件）`;
+        }
+
+        el.memoTbody.innerHTML = state.memos.map((m) => `
+          <tr class="hover:bg-slate-50/80 transition-colors">
+            <td class="py-2.5 pr-2 text-center">
+              <input type="checkbox" data-id="${m.id}" ${m.checked ? 'checked' : ''}
+                aria-label="面積計算に含める"
+                class="memo-check w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500 cursor-pointer" />
+            </td>
+            <td class="py-2.5 px-2">
+              <input type="text" data-id="${m.id}" value="${escapeHtml(m.label)}"
+                placeholder="例: 間口・奥行"
+                aria-label="メモ名"
+                class="memo-label-input w-full min-w-[90px] max-w-[160px] px-2 py-1 text-xs sm:text-sm rounded-lg border border-transparent hover:border-slate-200 focus:border-blue-400 focus:bg-white bg-transparent focus:outline-none" />
+            </td>
+            <td class="py-2.5 px-2 text-slate-600 tabular-nums whitespace-nowrap text-xs sm:text-sm">1/${formatNum(m.denom, 2)}</td>
+            <td class="py-2.5 px-2 text-slate-600 tabular-nums whitespace-nowrap text-xs sm:text-sm">${formatNum(m.mapCm, 3)} cm</td>
+            <td class="py-2.5 px-2 font-bold text-slate-900 tabular-nums whitespace-nowrap">${formatNum(m.actualM, 3)} m</td>
+            <td class="py-2.5 pl-2 text-right">
+              <button type="button" data-id="${m.id}" aria-label="このメモを削除"
+                class="memo-del-btn p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-red-50 transition-colors">
+                <i data-lucide="x" class="w-4 h-4"></i>
+              </button>
+            </td>
+          </tr>
+        `).join('');
+
+        el.memoTbody.querySelectorAll('.memo-check').forEach((chk) => {
+          chk.addEventListener('change', () => {
+            const id = chk.getAttribute('data-id');
+            const target = state.memos.find((x) => x.id === id);
+            if (!target) return;
+            target.checked = chk.checked;
+            // Keep at most 2 checked for intuitive area calculation
+            const checked = state.memos.filter((x) => x.checked);
+            if (checked.length > 2) {
+              const oldest = checked.find((x) => x.id !== id);
+              if (oldest) oldest.checked = false;
+            }
+            saveMemos();
+            renderMemos();
+          });
+        });
+
+        el.memoTbody.querySelectorAll('.memo-label-input').forEach((inp) => {
+          inp.addEventListener('input', () => {
+            const id = inp.getAttribute('data-id');
+            const target = state.memos.find((x) => x.id === id);
+            if (target) {
+              target.label = inp.value;
+              saveMemos();
+            }
+          });
+        });
+
+        el.memoTbody.querySelectorAll('.memo-del-btn').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            const id = btn.getAttribute('data-id');
+            state.memos = state.memos.filter((x) => x.id !== id);
+            saveMemos();
+            renderMemos();
+          });
+        });
+
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      function escapeHtml(str) {
+        return String(str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;');
+      }
+
+      function renderAll() {
+        // Mode styles
+        const isForward = state.mode === 'forward';
+        el.modeForward.setAttribute('aria-selected', String(isForward));
+        el.modeReverse.setAttribute('aria-selected', String(!isForward));
+        el.modeForward.className = isForward
+          ? 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm'
+          : 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+        el.modeReverse.className = !isForward
+          ? 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all bg-white text-blue-700 shadow-sm'
+          : 'px-3 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+
+        // Step 2 label & Result title
+        el.lengthLabel.innerHTML = isForward
+          ? '<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">2</span> 図面上の長さを入力'
+          : '<span class="inline-flex items-center justify-center w-5 h-5 rounded-full bg-blue-100 text-blue-700 text-xs font-bold">2</span> 実際の長さを入力';
+        el.resultTitle.textContent = isForward ? '実際の長さ（換算結果）' : '図面上の長さ（逆算結果）';
+
+        // Unit button styles
+        const isCm = state.unit === 'cm';
+        el.inputUnitSuffix.textContent = state.unit;
+        el.unitCm.className = isCm
+          ? 'flex-1 sm:flex-none px-4 py-2.5 text-sm font-bold rounded-lg transition-all bg-blue-600 text-white shadow-sm'
+          : 'flex-1 sm:flex-none px-4 py-2.5 text-sm font-bold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+        el.unitM.className = !isCm
+          ? 'flex-1 sm:flex-none px-4 py-2.5 text-sm font-bold rounded-lg transition-all bg-blue-600 text-white shadow-sm'
+          : 'flex-1 sm:flex-none px-4 py-2.5 text-sm font-bold rounded-lg transition-all text-slate-600 hover:text-slate-900';
+
+        // Scale badge
+        const matchedPreset = PRESET_SCALES.find((p) => p.denom === Number(state.scaleDenom));
+        if (matchedPreset) {
+          el.scaleBadge.textContent = matchedPreset.shortDesc;
+          el.scaleBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-700 border border-blue-200';
+        } else if (Number(state.scaleDenom) > 0) {
+          el.scaleBadge.textContent = '手入力（カスタム）';
+          el.scaleBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200';
+        } else {
+          el.scaleBadge.textContent = '未設定';
+          el.scaleBadge.className = 'text-xs font-medium px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-500 border border-slate-200';
+        }
+
+        const res = compute();
+
+        // Validation messages
+        if (!res.scaleValid) {
+          el.scaleError.textContent = '縮尺の分母には 0 より大きい数値を入力してください。';
+          el.scaleError.classList.remove('hidden');
+          el.quickRefCm.textContent = '図上 1 cm ＝ —';
+          el.quickRefMm.textContent = '図上 1 mm ＝ —';
+          el.resultScalePill.textContent = '縮尺 未設定';
+        } else {
+          el.scaleError.classList.add('hidden');
+          const oneCmM = cleanFloat(res.denom / 100);
+          const oneMmM = cleanFloat(res.denom / 1000);
+          el.quickRefCm.textContent = `図上 1 cm ＝ 実際 ${formatNum(oneCmM, 4)} m`;
+          el.quickRefMm.textContent = `図上 1 mm ＝ 実際 ${formatNum(oneMmM, 4)} m`;
+          el.resultScalePill.textContent = `縮尺 1/${formatNum(res.denom, 2)}`;
+        }
+
+        if (state.lengthValue !== '' && !res.lenValid) {
+          el.lengthError.textContent = '長さには 0 以上の数値を入力してください。';
+          el.lengthError.classList.remove('hidden');
+        } else {
+          el.lengthError.classList.add('hidden');
+        }
+
+        // Result Display
+        if (!res.valid) {
+          el.primaryResult.textContent = '—';
+          el.primaryUnit.textContent = isForward ? 'm（メートル）' : 'cm（センチメートル）';
+          el.formulaDisplay.textContent = '縮尺と長さを入力すると自動で計算されます';
+          el.subResults.innerHTML = [
+            { label: isForward ? 'センチメートル' : 'ミリメートル', val: '—' },
+            { label: isForward ? 'キロメートル' : 'メートル', val: '—' },
+            { label: isForward ? '間（けん）目安' : '実寸（m）', val: '—' }
+          ].map((s) => `
+            <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+              <div class="text-[11px] text-slate-400">${s.label}</div>
+              <div class="text-sm font-bold text-white tabular-nums mt-1">${s.val}</div>
+            </div>
+          `).join('');
+          el.copyResultBtn.disabled = true;
+          el.addMemoBtn.disabled = true;
+          el.copyResultBtn.classList.add('opacity-50', 'cursor-not-allowed');
+          el.addMemoBtn.classList.add('opacity-50', 'cursor-not-allowed');
+        } else {
+          el.copyResultBtn.disabled = false;
+          el.addMemoBtn.disabled = false;
+          el.copyResultBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+          el.addMemoBtn.classList.remove('opacity-50', 'cursor-not-allowed');
+
+          if (isForward) {
+            el.primaryResult.textContent = formatNum(res.actualM, 4);
+            el.primaryUnit.textContent = 'm（メートル）';
+            if (state.unit === 'cm') {
+              el.formulaDisplay.textContent = `図上 ${formatNum(res.rawLen, 4)} cm × ${formatNum(res.denom, 2)} ＝ ${formatNum(res.actualCm, 2)} cm ＝ ${formatNum(res.actualM, 4)} m`;
+            } else {
+              el.formulaDisplay.textContent = `図上 ${formatNum(res.rawLen, 4)} m × ${formatNum(res.denom, 2)} ＝ ${formatNum(res.actualM, 4)} m`;
+            }
+            el.subResults.innerHTML = [
+              { label: 'センチメートル', val: `${formatNum(res.actualCm, 2)} cm` },
+              { label: 'キロメートル', val: `${formatNum(res.actualKm, 4)} km` },
+              { label: '間（けん）目安', val: `${formatNum(res.actualKen, 2)} 間` }
+            ].map((s) => `
+              <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                <div class="text-[11px] text-slate-400">${s.label}</div>
+                <div class="text-sm font-bold text-white tabular-nums mt-1 break-all">${s.val}</div>
+              </div>
+            `).join('');
+          } else {
+            el.primaryResult.textContent = formatNum(res.mapCm, 4);
+            el.primaryUnit.textContent = 'cm（センチメートル）';
+            el.formulaDisplay.textContent = `実際 ${formatNum(res.rawLen, 4)} ${state.unit} ÷ ${formatNum(res.denom, 2)} ＝ 図上 ${formatNum(res.mapCm, 4)} cm（${formatNum(res.mapMm, 2)} mm）`;
+            el.subResults.innerHTML = [
+              { label: 'ミリメートル', val: `${formatNum(res.mapMm, 2)} mm` },
+              { label: 'メートル', val: `${formatNum(res.mapM, 5)} m` },
+              { label: '入力した実寸', val: `${formatNum(res.actualM, 3)} m` }
+            ].map((s) => `
+              <div class="bg-white/5 rounded-xl p-3 border border-white/10">
+                <div class="text-[11px] text-slate-400">${s.label}</div>
+                <div class="text-sm font-bold text-white tabular-nums mt-1 break-all">${s.val}</div>
+              </div>
+            `).join('');
+          }
+        }
+
+        renderPresets();
+        renderQuickLengths();
+        renderRefTable();
+        renderMemos();
+        if (window.lucide) window.lucide.createIcons();
+      }
+
+      // Event Listeners
+      el.modeForward.addEventListener('click', () => {
+        if (state.mode !== 'forward') {
+          state.mode = 'forward';
+          state.unit = 'cm';
+          state.lengthValue = '5';
+          el.lengthInput.value = state.lengthValue;
+          renderAll();
+        }
+      });
+
+      el.modeReverse.addEventListener('click', () => {
+        if (state.mode !== 'reverse') {
+          state.mode = 'reverse';
+          state.unit = 'm';
+          state.lengthValue = '30';
+          el.lengthInput.value = state.lengthValue;
+          renderAll();
+        }
+      });
+
+      el.scaleInput.addEventListener('input', (e) => {
+        state.scaleDenom = e.target.value;
+        renderAll();
+      });
+
+      el.lengthInput.addEventListener('input', (e) => {
+        state.lengthValue = e.target.value;
+        renderAll();
+      });
+
+      el.unitCm.addEventListener('click', () => {
+        state.unit = 'cm';
+        renderAll();
+      });
+
+      el.unitM.addEventListener('click', () => {
+        state.unit = 'm';
+        renderAll();
+      });
+
+      el.clearLengthBtn.addEventListener('click', () => {
+        state.lengthValue = '';
+        el.lengthInput.value = '';
+        el.lengthInput.focus();
+        renderAll();
+      });
+
+      el.copyResultBtn.addEventListener('click', () => {
+        const res = compute();
+        if (!res.valid) return;
+        const text = state.mode === 'forward'
+          ? `縮尺 1/${formatNum(res.denom, 2)} | 図上 ${formatNum(res.rawLen, 4)} ${state.unit} → 実際 ${formatNum(res.actualM, 4)} m（${formatNum(res.actualCm, 2)} cm）`
+          : `縮尺 1/${formatNum(res.denom, 2)} | 実際 ${formatNum(res.rawLen, 4)} ${state.unit} → 図上 ${formatNum(res.mapCm, 4)} cm（${formatNum(res.mapMm, 2)} mm）`;
+        copyText(text);
+      });
+
+      el.addMemoBtn.addEventListener('click', () => {
+        const res = compute();
+        if (!res.valid) return;
+        const index = state.memos.length + 1;
+        const shouldAutoCheck = state.memos.filter((m) => m.checked).length < 2;
+        state.memos.push({
+          id: `${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
+          label: `測定 ${index}`,
+          denom: res.denom,
+          mapCm: res.mapCm,
+          actualM: res.actualM,
+          checked: shouldAutoCheck
+        });
+        saveMemos();
+        renderMemos();
+        showToast('測定メモに追加しました');
+      });
+
+      el.copyMemoBtn.addEventListener('click', () => {
+        if (state.memos.length === 0) return;
+        const lines = state.memos.map((m) =>
+          `${m.label}\t縮尺1/${formatNum(m.denom, 2)}\t図上${formatNum(m.mapCm, 3)}cm\t実際${formatNum(m.actualM, 3)}m`
+        );
+        const totalM = state.memos.reduce((acc, m) => acc + (Number(m.actualM) || 0), 0);
+        lines.push(`合計\t\t\t${formatNum(totalM, 3)}m`);
+        copyText(lines.join('\n'));
+      });
+
+      el.clearMemoBtn.addEventListener('click', () => {
+        state.memos = [];
+        saveMemos();
+        renderMemos();
+        showToast('測定メモをすべて削除しました');
+      });
+
+      // Init
+      loadMemos();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
